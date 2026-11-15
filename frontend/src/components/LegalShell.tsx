@@ -6,11 +6,11 @@ import { BRAND_NAME, BRAND_URL } from '../config/seo'
 export function LegalShell({ title, updated, children }: { title: string; updated: string; children: ReactNode }) {
   return <div className="legal-page">
     <header className="legal-topbar landing-shell">
-      <Link to="/login" className="landing-brand" aria-label={`${APP_NAME} home`}>
+      <Link to="/" className="landing-brand" aria-label={`${APP_NAME} home`}>
         <span className="landing-logo" aria-hidden="true"><span /></span>
         <span>{APP_NAME}</span>
       </Link>
-      <Link to="/login" className="legal-back">Back to sign in</Link>
+      <Link to="/" className="legal-back">Back to sign in</Link>
     </header>
     <main className="legal-main landing-shell">
       <article className="legal-article">

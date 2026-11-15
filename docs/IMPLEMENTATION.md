@@ -125,6 +125,7 @@ Migration 0007 adds nullable `deals.refund_form_filled_on` (the date the form wa
 - `frontend/src/config/seo.ts` is the single source for the site URL, title, description, keywords, social card, FAQ copy and JSON-LD. `frontend/index.html` holds `%SEO_*%` tokens that the `site-html` Vite plugin fills at build time (`order: 'pre'`, so no token reaches Vite's URL handling).
 - The static head carries the Organization (Vfinite), WebSite and WebApplication graph plus canonical, hreflang, Open Graph and Twitter tags, so crawlers that never run JavaScript still get the full picture. `usePageMeta` rewrites canonical, social tags, robots and optional structured data on client-side navigation; the landing adds an FAQPage node only there, so the markup never ships on pages without the answers.
 - `robots.txt` allows the public pages and disallows the authenticated app routes; `sitemap.xml` lists `/`, `/privacy` and `/terms`. `vercel.json` excludes both files (and other static assets) from the SPA rewrite.
+- The landing renders at `/` for signed-out visitors (no client redirect), and `/login` canonicalises to `/`. Non-JS crawlers therefore always find the marketing page at the same URL the sitemap lists.
 - The 1200 x 630 social card is `frontend/public/og-cover.png`; regenerate it with `node dev-only/capture-og-image.mjs` from `frontend/` (needs Playwright Chromium). Update `SITE_URL` in `seo.ts` if the domain changes.
 
 ## Environment variables

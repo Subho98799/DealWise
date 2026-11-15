@@ -5,6 +5,7 @@
 - The marketing site now targets the searches people actually use: DealBook by Vfinite, review deal app, review deal management app, review deal tracker, deals management app, refund tracker and mediator payment tracker. The static HTML carries a keyword-led title and description, canonical and hreflang links, a 1200 × 630 social card, and a schema.org graph for Vfinite, DealBook and the web app. The landing page adds a short "review deal management" explainer and a compact FAQ whose answers are also published as FAQPage structured data.
 - `robots.txt`, `sitemap.xml` and per-page canonical, Open Graph and Twitter tags: public pages stay indexable, the signed-in app routes stay out of search results.
 - The landing and legal footers carry a small `Built by Vfinite` credit that links to the brand site.
+- The landing is served at `/` to signed-out visitors instead of bouncing to `/login`, so `/` is a real page rather than a redirect; `/login` remains as a fallback that canonicalises to `/`.
 
 ## App updates, compact filters and mobile import (2026-11)
 ### Fixed

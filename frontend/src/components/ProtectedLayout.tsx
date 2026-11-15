@@ -19,8 +19,9 @@ import { Skeleton } from './ui'
 import type { Me } from '../data/types'
 import { APP_NAME } from '../config/app'
 import DealFormPage from '../pages/DealForm'
+import LoginPage from '../pages/Login'
 
-export function ProtectedLayout({ quickAddModal = false }: { quickAddModal?: boolean }) {
+export function ProtectedLayout({ quickAddModal = false, landing = false }: { quickAddModal?: boolean; landing?: boolean }) {
   const me = useMe()
   const location = useLocation()
   const qc = useQueryClient()
@@ -35,7 +36,11 @@ export function ProtectedLayout({ quickAddModal = false }: { quickAddModal?: boo
     return () => { alive = false; engine.stop() }
   }, [uid, qc])
 
-  if (me.isError && isUnauthorized(me.error)) return <Navigate to="/login" replace state={{ next: location.pathname + location.search }} />
+  if (me.isError && isUnauthorized(me.error)) {
+    if (landing) return <LoginPage />
+    return <Navigate to="/login" replace state={{ next: location.pathname + location.search }} />
+  }
+  if (landing && !me.data) return <LoginPage />
   if (me.isPending) return <Splash message="Opening DealBook…" />
   if (me.isError && !me.data) {
     return <Splash message="Can't reach the server right now." hint="Check your connection and try again."

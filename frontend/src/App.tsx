@@ -22,8 +22,10 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />
-      <Route element={<ProtectedLayout quickAddModal={!!backgroundLocation} />}>
+      <Route element={<ProtectedLayout landing />}>
         <Route index element={<HomePage />} />
+      </Route>
+      <Route element={<ProtectedLayout quickAddModal={!!backgroundLocation} />}>
         <Route path="deals" element={<DealsPage />} />
         <Route path="deals/new" element={<DealFormPage />} />
         <Route path="deals/:id" element={<DealDetailPage />} />

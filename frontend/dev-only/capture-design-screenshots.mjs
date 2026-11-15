@@ -162,7 +162,7 @@ try {
       contentType: 'application/json',
       body: JSON.stringify({ error: { code: 'unauthorized', message: 'Not signed in' } }),
     }))
-    await landingPage.goto(new URL('/login', baseURL).toString(), { waitUntil: 'domcontentloaded' })
+    await landingPage.goto(new URL('/', baseURL).toString(), { waitUntil: 'domcontentloaded' })
     await landingPage.getByTestId('login-title').waitFor()
     await landingPage.evaluate(() => document.fonts.ready.then(() => true))
     await landingPage.waitForFunction((savedMode) => document.documentElement.getAttribute('data-mode') === savedMode, mode)

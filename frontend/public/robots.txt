@@ -1,4 +1,4 @@
-# DealBook by Vfinite — review deal management app
+# DealBook by Vfinite - review deal management app
 User-agent: *
 Allow: /
 Disallow: /api/

@@ -47,7 +47,7 @@ export default function LoginPage() {
   return (
     <div className="landing-page">
       <header className="landing-topbar landing-shell">
-        <Link to="/login" className="landing-brand" aria-label={`${APP_NAME} home`}>
+        <Link to="/" className="landing-brand" aria-label={`${APP_NAME} home`}>
           <LogoMark size={34} className="landing-logo-img" />
           <span>{APP_NAME}</span>
         </Link>

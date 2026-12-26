@@ -74,6 +74,123 @@ export function suggestMappings(headers: string[]): { mapping: ColumnMapping; co
   return { mapping, confidence }
 }
 
+const STATUS_TOKENS = new Set(['pending', 'done', 'submitted', 'received', 'disputed', 'yes', 'no', 'y', 'n', 'true', 'false', 'waiting', 'notyet', 'reviewed', 'posted', 'paid', 'refunded', 'completed', '✓', '✅', '❌'])
+const DEAL_TYPE_TOKENS = new Set(['review', 'rating', 'rating only', 'only order', 'order only', 'photo review', 'review photo', 'photo', 'video review', 'review video', 'video', 'negative review', 'negative', 'other'])
+const PLATFORM_TOKENS = new Set(['amazon', 'flipkart', 'myntra', 'meesho', 'ajio', 'nykaa'])
+const tokenText = (value: string) => value.toLocaleLowerCase().replace(/[_\s]+/g, ' ').trim()
+const isNumberCell = (value: string) => /^-?\d+(?:\.\d+)?$/.test(value)
+const isDateCell = (value: string) => {
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(value)) return true
+  if (/^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(value)) return true
+  if (/^\d{1,2}[\s-][A-Za-z]{3,9}[\s-]\d{2,4}$/.test(value)) return true
+  if (/^[A-Za-z]{3,9}[\s-]+\d{1,2},?[\s-]+\d{2,4}$/.test(value)) return true
+  if (isNumberCell(value)) {
+    const serial = Number(value)
+    return Number.isInteger(serial) && serial >= 20000 && serial <= 80000
+  }
+  return false
+}
+
+type ColumnKind = 'date' | 'deal_type' | 'status' | 'number' | 'text'
+
+function classifyColumn(values: string[], lower: string[]): ColumnKind {
+  if (values.every(isDateCell)) return 'date'
+  if (lower.every((value) => DEAL_TYPE_TOKENS.has(tokenText(value)))) return 'deal_type'
+  if (lower.every((value) => STATUS_TOKENS.has(tokenText(value)))) return 'status'
+  if (values.every(isNumberCell)) return 'number'
+  return 'text'
+}
+
+// Guess columns from the cell values when a sheet has no header row.
+export function suggestMappingsFromRows(rows: string[][]): { mapping: ColumnMapping; confidence: MappingConfidence } {
+  const mapping = emptyMapping()
+  const confidence = emptyConfidence()
+  const assigned = new Set<number>()
+  const assign = (field: ImportField, column: number, level: 'high' | 'medium') => {
+    mapping[field] = column
+    confidence[field] = level
+    assigned.add(column)
+  }
+  const columnCount = rows.reduce((max, row) => Math.max(max, row.length), 0)
+  const columns = Array.from({ length: columnCount }, (_, column) => {
+    const values = rows.map((row) => (row[column] ?? '').trim()).filter(Boolean)
+    const lower = values.map((value) => value.toLocaleLowerCase())
+    return { column, values, lower, kind: values.length ? classifyColumn(values, lower) : null }
+  }).filter((entry): entry is typeof entry & { kind: ColumnKind } => entry.kind !== null)
+  const ofKind = (kind: ColumnKind) => columns.filter((entry) => entry.kind === kind)
+
+  const dateColumns = ofKind('date')
+  if (dateColumns.length) assign('date_taken', dateColumns[0].column, dateColumns.length === 1 ? 'high' : 'medium')
+  const extraDateFields = ['payment_received_on', 'review_deadline', 'refund_form_deadline', 'refund_form_filled_on'] as const
+  extraDateFields.forEach((field, index) => {
+    const entry = dateColumns[index + 1]
+    if (entry) assign(field, entry.column, 'medium')
+  })
+
+  const dealTypeColumns = ofKind('deal_type')
+  if (dealTypeColumns.length) assign('deal_type', dealTypeColumns[0].column, 'high')
+
+  const statusColumns = ofKind('status')
+  const statusRule = (tokens: string[]) => statusColumns.find((entry) => !assigned.has(entry.column) && entry.lower.some((value) => tokens.includes(tokenText(value))))
+  const payment = statusRule(['received', 'disputed', 'refunded'])
+  if (payment) assign('payment_status', payment.column, 'high')
+  const form = statusRule(['submitted'])
+  if (form) assign('form_status', form.column, 'high')
+  const review = statusRule(['reviewed'])
+  if (review) assign('review_status', review.column, 'high')
+  const genericStatus = statusColumns.filter((entry) => !assigned.has(entry.column))
+  for (const field of ['payment_status', 'review_status', 'form_status'] as const) {
+    const entry = genericStatus.shift()
+    if (mapping[field] === null && entry) assign(field, entry.column, 'medium')
+  }
+
+  const isIndexColumn = (values: string[]) => values.length > 1 && values.every((value, index) => /^\d+$/.test(value) && Number(value) === index + 1)
+  const numericColumns = ofKind('number').filter((entry) => !assigned.has(entry.column) && !isIndexColumn(entry.values))
+  let best: { paid: number; less: number; refund: number; checked: number } | null = null
+  for (const paid of numericColumns) for (const less of numericColumns) for (const refund of numericColumns) {
+    if (paid === less || paid === refund || less === refund) continue
+    let checked = 0
+    let matched = 0
+    for (const row of rows) {
+      const p = (row[paid.column] ?? '').trim()
+      const l = (row[less.column] ?? '').trim()
+      const r = (row[refund.column] ?? '').trim()
+      if (!p || !l || !r || !isNumberCell(p) || !isNumberCell(l) || !isNumberCell(r)) continue
+      checked += 1
+      if (Math.abs(Number(p) - Number(l) - Number(r)) < 0.01) matched += 1
+    }
+    if (checked >= 2 && matched / checked >= 0.8 && (!best || matched / checked > best.checked)) {
+      best = { paid: paid.column, less: less.column, refund: refund.column, checked: matched / checked }
+    }
+  }
+  if (best) {
+    assign('amount_paid', best.paid, 'high')
+    assign('less_amount', best.less, 'high')
+    assign('refund_amount', best.refund, 'high')
+  } else if (numericColumns.length) {
+    const largest = numericColumns.reduce((top, entry) => {
+      const sum = entry.values.reduce((total, value) => total + Number(value), 0)
+      const topSum = top.values.reduce((total, value) => total + Number(value), 0)
+      return sum > topSum ? entry : top
+    })
+    assign('amount_paid', largest.column, 'medium')
+  }
+
+  const textColumns = ofKind('text').filter((entry) => !assigned.has(entry.column))
+  const platform = textColumns.find((entry) => entry.lower.every((value) => PLATFORM_TOKENS.has(tokenText(value))))
+  if (platform) assign('platform', platform.column, 'high')
+  const remainingText = textColumns.filter((entry) => !assigned.has(entry.column))
+  const averageLength = (entry: typeof remainingText[number]) => entry.values.reduce((total, value) => total + value.length, 0) / entry.values.length
+  if (remainingText.length >= 3) {
+    const notes = remainingText.reduce((longest, entry) => averageLength(entry) > averageLength(longest) ? entry : longest)
+    if (averageLength(notes) >= 25) assign('notes', notes.column, 'medium')
+  }
+  const rest = remainingText.filter((entry) => !assigned.has(entry.column))
+  if (rest.length) assign('product', rest[0].column, 'medium')
+  if (rest.length > 1) assign('mediator', rest[1].column, 'medium')
+  return { mapping, confidence }
+}
+
 export function headerSetKey(headers: string[]): string {
   const canonical = headers.map(normalizeHeader).sort().join('\u001f')
   let hash = 14695981039346656037n

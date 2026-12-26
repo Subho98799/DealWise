@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { blankMapping, loadMapping, saveMapping, suggestMappings } from './mapping'
+import { blankMapping, loadMapping, saveMapping, suggestMappings, suggestMappingsFromRows } from './mapping'
 
 afterEach(() => localStorage.clear())
 
@@ -16,6 +16,39 @@ describe('import column mapping', () => {
     expect(result.mapping.commission).toBe(7)
     expect(result.mapping.notes).toBe(8)
     expect(result.confidence.product).toBe('high')
+  })
+
+  it('suggests mappings from values when the sheet has no header row', () => {
+    const rows = [
+      ['1', 'Black Studio', '718', '568', '46278', 'AKG', '', 'pending', 'review', 'done', '150', 'done', 'flipkart review deal + social'],
+      ['2', 'Maroon Suit', '704', '505', '46283', 'Ashif Ali', '', 'pending', 'rating', 'done', '199', 'done', ''],
+      ['3', 'Blue Studio Pro', '718', '618', '46284', 'AKG', '', 'pending', 'review', 'done', '100', 'pending', 'Meesho review deal + pic and 2 days'],
+    ]
+    const result = suggestMappingsFromRows(rows)
+    expect(result.mapping).toMatchObject({
+      product: 1,
+      amount_paid: 2,
+      less_amount: 3,
+      date_taken: 4,
+      mediator: 5,
+      payment_status: 7,
+      deal_type: 8,
+      review_status: 9,
+      refund_amount: 10,
+      form_status: 11,
+      notes: 12,
+    })
+  })
+
+  it('maps extra date columns by order when the sheet has no header row', () => {
+    const rows = [
+      ['1', 'Black Studio', '718', '568', '46278', 'AKG', '46290', 'done'],
+      ['2', 'Maroon Suit', '704', '505', '46283', 'Ashif Ali', '46295', 'done'],
+    ]
+    const result = suggestMappingsFromRows(rows)
+    expect(result.mapping.date_taken).toBe(4)
+    expect(result.mapping.payment_received_on).toBe(6)
+    expect(result.confidence.payment_received_on).toBe('medium')
   })
 
   it('remembers mappings per user and header set, including reordered columns', () => {

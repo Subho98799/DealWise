@@ -4,8 +4,8 @@ import { Check, FileSpreadsheet } from 'lucide-react'
 import { api, apiBlob } from '../lib/api'
 import { useDeals, useUser } from '../data/hooks'
 import { btn, input, PageTitle } from '../components/ui'
-import { IMPORT_TARGETS, blankMapping, loadMapping, saveMapping, suggestMappings, type ColumnMapping, type ImportField } from '../imports/mapping'
-import { countDataRows, isSupportedImportFile, MAX_IMPORT_FILE_BYTES, MAX_IMPORT_ROWS, suggestHeaderRow, type WorkbookPreview } from '../imports/workbook'
+import { IMPORT_TARGETS, blankMapping, loadMapping, saveMapping, suggestMappings, suggestMappingsFromRows, type ColumnMapping, type ImportField } from '../imports/mapping'
+import { countDataRows, dataStartIndex, isHeaderlessRow, isSupportedImportFile, MAX_IMPORT_FILE_BYTES, MAX_IMPORT_ROWS, suggestHeaderRow, type WorkbookPreview } from '../imports/workbook'
 import { downloadCsvTemplate, downloadXlsxTemplate } from '../imports/template'
 import { numberDeals } from '../lib/dealNumbers'
 
@@ -142,6 +142,7 @@ export default function ImportPage() {
   const [workerBusy, setWorkerBusy] = useState(false)
   const [fileError, setFileError] = useState('')
   const [mapping, setMapping] = useState<ColumnMapping>(blankMapping)
+  const [columnLabels, setColumnLabels] = useState<Record<number, string>>({})
   const [confidence, setConfidence] = useState<Record<ImportField, 'high' | 'medium' | 'none'>>(() => suggestMappings([]).confidence)
   const [dateOrder, setDateOrder] = useState<DateOrder>('dmy')
   const [duplicatePolicy, setDuplicatePolicy] = useState<'skip' | 'import'>('skip')
@@ -182,10 +183,13 @@ export default function ImportPage() {
   }, [stopWorker])
 
   const header = rows[headerIndex] ?? []
+  const headerless = isHeaderlessRow(header)
   const visibleRows = useMemo(() => rows.slice(0, 5), [rows])
-  const nonEmptyRowData = useMemo(() => rows.slice(headerIndex + 1)
-    .map((row, index) => ({ row, sourceLine: headerIndex + index + 2 }))
-    .filter(({ row }) => row.some((cell) => cell.trim() !== '')), [rows, headerIndex])
+  const dataStart = dataStartIndex(rows, headerIndex)
+  const nonEmptyRowData = useMemo(() => rows.slice(dataStart)
+    .map((row, index) => ({ row, sourceLine: dataStart + index + 1 }))
+    .filter(({ row }) => row.some((cell) => cell.trim() !== '')), [rows, dataStart])
+  const sampleRow = nonEmptyRowData[0]?.row
   const dataRows = useMemo(() => nonEmptyRowData.map(({ row }) => {
     const result: Record<string, string> = {}
     for (const [field] of IMPORT_TARGETS) {
@@ -280,6 +284,7 @@ export default function ImportPage() {
     setSheets([])
     setHeaderIndex(0)
     setMapping(blankMapping())
+    setColumnLabels({})
     setPreview(null)
     setDateOrder('dmy')
     setDuplicatePolicy('skip')
@@ -347,8 +352,16 @@ export default function ImportPage() {
   }
 
   const loadMappingForHeader = () => {
-    const remembered = loadMapping(localStorage, me.id, header)
-    const suggested = suggestMappings(header)
+    const suggested = headerless ? suggestMappingsFromRows(nonEmptyRowData.map(({ row }) => row)) : suggestMappings(header)
+    const remembered = headerless ? null : loadMapping(localStorage, me.id, header)
+    const labels: Record<number, string> = {}
+    if (headerless) {
+      for (const [field, label] of IMPORT_TARGETS) {
+        const column = suggested.mapping[field]
+        if (column !== null) labels[column] = label
+      }
+    }
+    setColumnLabels(labels)
     setMapping(remembered ?? suggested.mapping)
     setConfidence(suggested.confidence)
     setStep('map')
@@ -358,7 +371,7 @@ export default function ImportPage() {
     const next = { ...mapping, [field]: value === '' ? null : Number(value) }
     setMapping(next)
     setPendingImportId(null)
-    saveMapping(localStorage, me.id, header, next)
+    if (!headerless) saveMapping(localStorage, me.id, header, next)
   }
 
   const setDefault = (key: keyof Omit<Defaults, 'statuses'>, value: string) => {
@@ -392,6 +405,7 @@ export default function ImportPage() {
       setSheets([])
       setFileName(null)
       setMapping(blankMapping())
+      setColumnLabels({})
       setPendingImportId(null)
       setPreview(null)
       setConfidence(suggestMappings([]).confidence)
@@ -503,13 +517,19 @@ export default function ImportPage() {
 
       {step === 'map' && <section data-testid="import-map-step" className="import-stage-card">
         <div><h2 className="text-lg font-bold">3. Match your columns</h2><p className="text-sm text-muted">{fileName} · {header.length} columns · {dataRows.length} deal rows</p></div>
+        {headerless && <p data-testid="import-mapping-headerless" className="text-sm text-muted">No column names found in this row. Columns are matched from their values. Check the matches before you continue.</p>}
         {!mappedRequiredFields && <p role="alert" className="rounded-sm bg-danger-soft p-3 text-sm font-semibold text-danger">Map Product and Amount paid to continue. Date taken can use a default on the next step.</p>}
         <div className="space-y-3">
           {IMPORT_TARGETS.map(([field, label]) => <label key={field} className="block text-sm font-semibold">
             <span className="flex items-center justify-between gap-2"><span>{label}{['product', 'amount_paid', 'date_taken'].includes(field) ? ' *' : ''}</span><span className="text-xs font-medium text-muted">{confidence[field] === 'high' ? 'High confidence match' : confidence[field] === 'medium' ? 'Possible match' : ''}</span></span>
             <select data-testid={`import-map-${field}`} className={`${input} mt-1`} value={mapping[field] ?? ''} onChange={(event) => updateMapping(field, event.target.value)}>
               <option value="">Don’t import this column</option>
-              {header.map((name, index) => <option key={index} value={index}>{name ? `${name.slice(0, 120)}${name.length > 120 ? '…' : ''}` : `Column ${index + 1}`}</option>)}
+              {header.map((name, index) => {
+                const sample = sampleRow?.[index]?.trim().slice(0, 40)
+                if (!headerless && name) return <option key={index} value={index}>{`${name.slice(0, 120)}${name.length > 120 ? '…' : ''}`}</option>
+                const label = columnLabels[index] ?? `Column ${index + 1}`
+                return <option key={index} value={index}>{`${label}${sample ? ` (${sample})` : ''}`}</option>
+              })}
             </select>
           </label>)}
         </div>

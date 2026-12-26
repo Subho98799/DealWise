@@ -40,8 +40,22 @@ export function isSupportedImportFile(name: string): boolean {
   return /\.(xlsx|xls|csv)$/i.test(name)
 }
 
+export function isHeaderlessRow(row: string[]): boolean {
+  return row.filter((cell) => cell.trim() !== '').length < 2
+}
+
+export function dataStartIndex(rows: string[][], headerIndex: number): number {
+  const header = rows[headerIndex] ?? []
+  if (!isHeaderlessRow(header)) return headerIndex + 1
+  const next = rows.slice(headerIndex + 1).find((row) => row.some((cell) => cell.trim() !== ''))
+  if (!next) return headerIndex + 1
+  const headerCount = header.filter((cell) => cell.trim() !== '').length
+  const nextCount = next.filter((cell) => cell.trim() !== '').length
+  return headerCount * 2 >= nextCount ? headerIndex : headerIndex + 1
+}
+
 export function countDataRows(rows: string[][], headerIndex: number): number {
-  return rows.slice(headerIndex + 1).filter((row) => row.some((cell) => cell.trim() !== '')).length
+  return rows.slice(dataStartIndex(rows, headerIndex)).filter((row) => row.some((cell) => cell.trim() !== '')).length
 }
 
 export function suggestHeaderRow(rows: string[][]): number {

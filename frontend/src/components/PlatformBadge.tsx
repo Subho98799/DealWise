@@ -38,7 +38,7 @@ export function PlatformBadge({ platform, size = 30 }: { platform: string | null
     style={{ width: size, height: size, fontSize: size / 2.2, color: platformColor(name) }}>
     {logo
       ? logo.raster
-        ? <img src={logo.url} alt="" loading="lazy" className="platform-badge-image" />
+        ? <img src={logo.url} alt="" className="platform-badge-image" />
         : <span className="platform-badge-logo" aria-hidden="true"
             style={{ WebkitMaskImage: `url(${logo.url})`, maskImage: `url(${logo.url})` }} />
       : <span className="platform-badge-mark" aria-hidden="true">{name[0]?.toUpperCase()}</span>}

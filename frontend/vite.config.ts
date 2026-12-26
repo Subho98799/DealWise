@@ -85,7 +85,7 @@ export default defineConfig(({ mode }) => {
           clientsClaim: true,
           // App shell only. The service worker never caches /api responses or serves the SPA fallback for them,
           // so OAuth redirects and /api/me always hit the network.
-          globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,webp,woff2}'],
           globIgnores: ['**/og-cover.png'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],

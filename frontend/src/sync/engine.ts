@@ -14,9 +14,13 @@ const DEAL_FIELDS: (keyof Deal)[] = ['id', 'client_id', 'product', 'platform', '
   'amount_paid', 'less_amount', 'refund_amount', 'commission', 'review_deadline', 'refund_form_deadline',
   'refund_form_filled_on', 'review_status', 'form_status',
   'payment_status', 'payment_received_on', 'notes', 'created_at', 'updated_at']
-const pick = (d: Deal) => Object.fromEntries(DEAL_FIELDS.map((k) => [k, d[k]])) as Deal
+const pick = (d: Deal, previous?: Deal) => Object.fromEntries(
+  DEAL_FIELDS.map((k) => [k, k in d ? d[k] : previous?.[k]]),
+) as Deal
 // Server-side rejections that mean "the server copy wins" (last-write-wins): drop the op, re-pull.
 const SERVER_WINS = /^(stale|deleted):/
+// A deployed API that predates a new field rejects it; strip that field and retry so sync still works.
+const EXTRA_FIELD = /^([A-Za-z0-9_]+): Extra inputs are not permitted$/
 
 /**
  * Push the outbox in order, then pull changes since the cursor.
@@ -137,8 +141,25 @@ export class SyncEngine {
       const body = { ops: ops.map(({ op_id, type, op, id, client_id, data, client_updated_at }) =>
         ({ op_id, type, op, id, ...(client_id ? { client_id } : {}), data, client_updated_at })) }
       const { results } = await this.fetcher<{ results: Result[] }>('/api/sync/push', { method: 'POST', json: body })
-      await this.applyResults(ops, results)
+      await this.applyResults(ops, await this.stripUnsupportedFields(ops, results))
     }
+  }
+
+  private async stripUnsupportedFields(ops: OutboxOp[], results: Result[]): Promise<Result[]> {
+    const remaining: Result[] = []
+    for (const result of results) {
+      const field = result.status === 'rejected' ? result.reason?.match(EXTRA_FIELD)?.[1] : undefined
+      const op = field ? ops.find((entry) => entry.op_id === result.op_id) : undefined
+      if (field && op && field in op.data) {
+        const data = { ...op.data }
+        delete data[field]
+        op.data = data
+        if (op.seq !== undefined) await db.outbox.update(op.seq, { data })
+      } else {
+        remaining.push(result)
+      }
+    }
+    return remaining
   }
 
   private async applyResults(ops: OutboxOp[], results: Result[]) {
@@ -191,7 +212,9 @@ export class SyncEngine {
       ch.mediators.forEach((mediator) => fullMediatorIds.add(mediator.id))
       await db.transaction('rw', [db.outbox, db.deals, db.mediators, db.meta], async () => {
         const busy = new Set((await db.outbox.toArray()).map((o) => o.id)) // never clobber unsynced local edits
-        await db.deals.bulkPut(ch.deals.filter((d) => !busy.has(d.id)).map(pick))
+        const incomingDeals = ch.deals.filter((d) => !busy.has(d.id))
+        const previousDeals = await db.deals.bulkGet(incomingDeals.map((d) => d.id))
+        await db.deals.bulkPut(incomingDeals.map((d, index) => pick(d, previousDeals[index])))
         await db.mediators.bulkPut(ch.mediators.filter((m) => !busy.has(m.id))
           .map(({ id, name, contact, created_at, updated_at }) => ({ id, name, contact, created_at, updated_at })))
         await db.deals.bulkDelete(ch.deleted.deals.filter((id) => !busy.has(id)))

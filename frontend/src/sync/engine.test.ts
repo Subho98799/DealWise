@@ -11,18 +11,20 @@ type Call = { path: string; init?: { json?: { ops: { op_id: string; id: string; 
 function fakeServer() {
   const seen = new Set<string>()
   const calls: Call[] = []
-  const state = { rejectNext: null as string | null, fail: null as Error | null }
+  const state = { rejectNext: null as string | null, fail: null as Error | null, extraFields: new Set<string>(), deals: [] as Deal[] }
   const fetcher = vi.fn(async (path: string, init?: Call['init']) => {
     calls.push({ path, init })
     if (state.fail) throw state.fail
     if (path === '/api/sync/push') {
       return { results: init!.json!.ops.map((o) => {
         if (state.rejectNext) { const reason = state.rejectNext; state.rejectNext = null; return { op_id: o.op_id, status: 'rejected', reason } }
+        const extra = Object.keys(o.data).find((key) => state.extraFields.has(key))
+        if (extra) return { op_id: o.op_id, status: 'rejected', reason: `${extra}: Extra inputs are not permitted` }
         const dup = seen.has(o.op_id); seen.add(o.op_id)
         return { op_id: o.op_id, status: dup ? 'duplicate' : 'applied', id: o.id }
       }) }
     }
-    return { server_time: '2026-06-10T00:00:00Z', deals: [], mediators: [], deleted: { deals: [], mediators: [] }, next_cursor: null }
+    return { server_time: '2026-06-10T00:00:00Z', deals: state.deals, mediators: [], deleted: { deals: [], mediators: [] }, next_cursor: null }
   })
   return { fetcher, calls, state }
 }
@@ -108,6 +110,50 @@ describe('sync engine', () => {
     expect(engine.status).toMatchObject({ state: 'synced', rejected: 0 })
     const pushed = srv.calls.filter((call) => call.path === '/api/sync/push').at(-1)!.init!.json!.ops.filter((o) => o.id === 'a')
     expect(pushed.at(-1)!.data).toMatchObject({ product: 'Horlicks', date_taken: '2026-06-10', amount_paid: '1.00' })
+  })
+
+  it('strips fields unknown to an older server and retries instead of needing attention', async () => {
+    const srv = fakeServer()
+    srv.state.extraFields.add('refund_form_filled_on')
+    const engine = new SyncEngine(srv.fetcher as never)
+    const d = await createDeal({ product: 'Old server deal', date_taken: '2026-06-10' })
+    await engine.sync()
+    expect(await db.outbox.count()).toBe(0)
+    expect(engine.status).toMatchObject({ state: 'synced', pending: 0, rejected: 0 })
+    const pushes = srv.calls.filter((call) => call.path === '/api/sync/push')
+    expect(pushes).toHaveLength(2)
+    expect(pushes[1].init!.json!.ops.find((o) => o.id === d.id)!.data).not.toHaveProperty('refund_form_filled_on')
+  })
+
+  it('heals rejected edits from an older server once repaired', async () => {
+    const srv = fakeServer()
+    srv.state.extraFields.add('refund_form_filled_on')
+    const engine = new SyncEngine(srv.fetcher as never)
+    const deal = makeDeal('a')
+    await db.deals.put(deal)
+    await db.outbox.add({
+      op_id: crypto.randomUUID(), type: 'deal', op: 'upsert', id: 'a', client_id: 'a',
+      data: { ...deal, refund_form_filled_on: null }, client_updated_at: new Date().toISOString(),
+      status: 'rejected', reason: 'refund_form_filled_on: Extra inputs are not permitted', label: deal.product,
+    })
+    expect(await repairRejectedDeals()).toEqual([deal.product])
+    await engine.sync()
+    expect(await db.outbox.count()).toBe(0)
+    expect(engine.status).toMatchObject({ state: 'synced', pending: 0, rejected: 0 })
+  })
+
+  it('keeps a newer local field when an older server omits it from pulled deals', async () => {
+    const srv = fakeServer()
+    const full = { ...makeDeal('a'), refund_form_filled_on: '2026-06-12' }
+    const { refund_form_filled_on: _missing, ...olderShape } = full
+    srv.state.deals = [olderShape as Deal]
+    await db.deals.put(full)
+    const engine = new SyncEngine(srv.fetcher as never)
+    await engine.sync()
+    expect((await db.deals.get('a'))?.refund_form_filled_on).toBe('2026-06-12')
+    srv.state.deals = [{ ...full, refund_form_filled_on: null }]
+    await engine.sync()
+    expect((await db.deals.get('a'))?.refund_form_filled_on).toBeNull()
   })
 
   it('repairs stuck rejected deal edits into one full snapshot', async () => {

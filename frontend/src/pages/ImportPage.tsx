@@ -428,7 +428,7 @@ export default function ImportPage() {
   }
 
   const undoImport = async (selected: ImportJob) => {
-    if (!online || !window.confirm('Undo this import? Every deal created by it will be removed from your active list.')) return
+    if (!online || !window.confirm(`Undo this import? ${selected.rows_imported} deal${selected.rows_imported === 1 ? '' : 's'} created by this import will be removed. Deals from other imports or added manually stay.`)) return
     setUndoBusy(true)
     setPageError('')
     try {

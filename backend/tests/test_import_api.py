@@ -199,6 +199,17 @@ def test_generated_messy_csv_fixture_previews_commits_and_undoes(api):
     assert a.get("/api/mediators").json() == []
 
 
+def test_undo_only_removes_deals_from_that_import(api):
+    a, _ = api("alice")
+    first = a.post("/api/import/commit", json=commit_body(uuid.uuid4(), [row("Old deal")])).json()
+    second = a.post("/api/import/commit", json=commit_body(uuid.uuid4(), [row("New deal")])).json()
+    undone = a.post(f"/api/import/jobs/{second['id']}/undo")
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["deleted_deals"] == 1
+    assert first["rows_imported"] == 1
+    assert [deal["product"] for deal in a.get("/api/deals").json()["items"]] == ["Old deal"]
+
+
 def test_import_duplicate_policy_reconciles_to_the_rows_that_commit(api):
     a, _ = api("alice")
     rows = [

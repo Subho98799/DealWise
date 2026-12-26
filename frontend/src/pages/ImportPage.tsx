@@ -353,7 +353,7 @@ export default function ImportPage() {
 
   const loadMappingForHeader = () => {
     const suggested = headerless ? suggestMappingsFromRows(nonEmptyRowData.map(({ row }) => row)) : suggestMappings(header)
-    const remembered = headerless ? null : loadMapping(localStorage, me.id, header)
+    const remembered = headerless ? null : loadMapping(localStorage, me.id, header, suggested.mapping)
     const labels: Record<number, string> = {}
     if (headerless) {
       for (const [field, label] of IMPORT_TARGETS) {

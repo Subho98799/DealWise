@@ -24,7 +24,7 @@ export type MappingConfidence = Record<ImportField, 'high' | 'medium' | 'none'>
 
 const synonyms: Record<ImportField, string[]> = {
   product: ['product', 'product name', 'item', 'item name', 'name'],
-  platform: ['platform', 'site', 'website', 'marketplace', 'store'],
+  platform: ['platform', 'platform name', 'site', 'site name', 'website', 'marketplace', 'store', 'e commerce', 'ecommerce', 'app', 'channel', 'portal'],
   mediator: ['mediator', 'agent', 'seller', 'middleman', 'group'],
   deal_type: ['deal type', 'review type', 'type'],
   date_taken: ['date taken', 'order date', 'date', 'ordered on', 'purchase date', 'taken on'],
@@ -38,13 +38,15 @@ const synonyms: Record<ImportField, string[]> = {
   review_status: ['review status', 'reviewed'],
   form_status: ['form status', 'refund form status'],
   payment_status: ['payment status', 'refund status', 'payment received'],
-  payment_received_on: ['payment received on', 'received on', 'payment date'],
+  payment_received_on: ['payment received on', 'payment received date', 'received on', 'received date', 'date received', 'paid date', 'paid on', 'payment date', 'refund received date', 'refund received on'],
   notes: ['notes', 'note', 'remark', 'remarks', 'comment', 'comments'],
 }
 
 const normalizeHeader = (value: string) => value.slice(0, 512).toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ')
 const emptyMapping = (): ColumnMapping => Object.fromEntries(IMPORT_TARGETS.map(([field]) => [field, null])) as ColumnMapping
 const emptyConfidence = (): MappingConfidence => Object.fromEntries(IMPORT_TARGETS.map(([field]) => [field, 'none'])) as MappingConfidence
+
+const containsWords = (text: string, part: string) => ` ${text} `.includes(` ${part} `)
 
 export function suggestMappings(headers: string[]): { mapping: ColumnMapping; confidence: MappingConfidence } {
   const mapping = emptyMapping()
@@ -56,9 +58,12 @@ export function suggestMappings(headers: string[]): { mapping: ColumnMapping; co
     for (const [field] of IMPORT_TARGETS) {
       const aliases = synonyms[field].map(normalizeHeader)
       const exact = aliases.some((alias) => alias === normalized)
-      const partial = !exact && aliases.some((alias) => normalized.includes(alias) || alias.includes(normalized))
+      const partialAliases = aliases.filter((alias) => containsWords(normalized, alias) || containsWords(alias, normalized))
       if (exact) candidates.push({ field, column, score: 100 })
-      else if (partial && normalized.length >= 4) candidates.push({ field, column, score: 65 })
+      else if (partialAliases.length && normalized.length >= 4) {
+        const specificity = Math.max(...partialAliases.map((alias) => alias.length))
+        candidates.push({ field, column, score: 60 + specificity })
+      }
     }
   })
   candidates.sort((a, b) => b.score - a.score || a.column - b.column)
@@ -76,7 +81,13 @@ export function suggestMappings(headers: string[]): { mapping: ColumnMapping; co
 
 const STATUS_TOKENS = new Set(['pending', 'done', 'submitted', 'received', 'disputed', 'yes', 'no', 'y', 'n', 'true', 'false', 'waiting', 'notyet', 'reviewed', 'posted', 'paid', 'refunded', 'completed', '✓', '✅', '❌'])
 const DEAL_TYPE_TOKENS = new Set(['review', 'rating', 'rating only', 'only order', 'order only', 'photo review', 'review photo', 'photo', 'video review', 'review video', 'video', 'negative review', 'negative', 'other'])
-const PLATFORM_TOKENS = new Set(['amazon', 'flipkart', 'myntra', 'meesho', 'ajio', 'nykaa'])
+const PLATFORM_TOKENS = new Set([
+  'amazon', 'flipkart', 'myntra', 'meesho', 'ajio', 'nykaa', 'blinkit', 'zepto',
+  'croma', 'tatacliq', 'tata cliq', 'jiomart', 'jio mart', 'snapdeal', 'instamart',
+  'dmart', 'firstcry', 'limeroad', 'shopclues', 'decathlon', 'westside', 'pantaloons',
+  'zudio', 'lifestyle', 'reliance trends', 'reliance digital', 'vijay sales',
+  'amazon fresh', 'amazon now', 'flipkart minutes', 'nykaa fashion', 'ajio luxe', 'tira',
+])
 const tokenText = (value: string) => value.toLocaleLowerCase().replace(/[_\s]+/g, ' ').trim()
 const isNumberCell = (value: string) => /^-?\d+(?:\.\d+)?$/.test(value)
 const isDateCell = (value: string) => {
@@ -86,7 +97,7 @@ const isDateCell = (value: string) => {
   if (/^[A-Za-z]{3,9}[\s-]+\d{1,2},?[\s-]+\d{2,4}$/.test(value)) return true
   if (isNumberCell(value)) {
     const serial = Number(value)
-    return Number.isInteger(serial) && serial >= 20000 && serial <= 80000
+    return serial >= 20000 && serial <= 80000
   }
   return false
 }
@@ -121,11 +132,6 @@ export function suggestMappingsFromRows(rows: string[][]): { mapping: ColumnMapp
 
   const dateColumns = ofKind('date')
   if (dateColumns.length) assign('date_taken', dateColumns[0].column, dateColumns.length === 1 ? 'high' : 'medium')
-  const extraDateFields = ['payment_received_on', 'review_deadline', 'refund_form_deadline', 'refund_form_filled_on'] as const
-  extraDateFields.forEach((field, index) => {
-    const entry = dateColumns[index + 1]
-    if (entry) assign(field, entry.column, 'medium')
-  })
 
   const dealTypeColumns = ofKind('deal_type')
   if (dealTypeColumns.length) assign('deal_type', dealTypeColumns[0].column, 'high')
@@ -142,6 +148,36 @@ export function suggestMappingsFromRows(rows: string[][]): { mapping: ColumnMapp
   for (const field of ['payment_status', 'review_status', 'form_status'] as const) {
     const entry = genericStatus.shift()
     if (mapping[field] === null && entry) assign(field, entry.column, 'medium')
+  }
+
+  const extraDateColumns = dateColumns.slice(1)
+  if (extraDateColumns.length) {
+    let paymentDate = extraDateColumns[0]
+    if (mapping.payment_status !== null) {
+      const received = new Set(['received', 'paid', 'refunded', 'completed'])
+      const pending = new Set(['pending', 'waiting', 'notyet', 'not yet', 'no', 'n', 'false', 'disputed'])
+      let bestScore = 0
+      for (const entry of extraDateColumns) {
+        let score = 0
+        for (const row of rows) {
+          if (!isDateCell((row[entry.column] ?? '').trim())) continue
+          const status = tokenText(row[mapping.payment_status] ?? '')
+          if (received.has(status)) score += 1
+          else if (pending.has(status)) score -= 1
+        }
+        if (score > bestScore) {
+          bestScore = score
+          paymentDate = entry
+        }
+      }
+    }
+    assign('payment_received_on', paymentDate.column, 'medium')
+    const restDateColumns = extraDateColumns.filter((entry) => entry.column !== paymentDate.column)
+    const extraDateFields = ['review_deadline', 'refund_form_deadline', 'refund_form_filled_on'] as const
+    extraDateFields.forEach((field, index) => {
+      const entry = restDateColumns[index]
+      if (entry) assign(field, entry.column, 'medium')
+    })
   }
 
   const isIndexColumn = (values: string[]) => values.length > 1 && values.every((value, index) => /^\d+$/.test(value) && Number(value) === index + 1)
@@ -177,8 +213,13 @@ export function suggestMappingsFromRows(rows: string[][]): { mapping: ColumnMapp
   }
 
   const textColumns = ofKind('text').filter((entry) => !assigned.has(entry.column))
-  const platform = textColumns.find((entry) => entry.lower.every((value) => PLATFORM_TOKENS.has(tokenText(value))))
-  if (platform) assign('platform', platform.column, 'high')
+  const platformScores = textColumns.map((entry) => {
+    const matched = entry.values.filter((value) => PLATFORM_TOKENS.has(tokenText(value))).length
+    return { entry, matched, ratio: matched / entry.values.length }
+  }).filter(({ matched, ratio }) => matched > 0 && ratio >= 0.6)
+  platformScores.sort((a, b) => b.ratio - a.ratio)
+  const platform = platformScores[0]
+  if (platform) assign('platform', platform.entry.column, platform.ratio === 1 ? 'high' : 'medium')
   const remainingText = textColumns.filter((entry) => !assigned.has(entry.column))
   const averageLength = (entry: typeof remainingText[number]) => entry.values.reduce((total, value) => total + value.length, 0) / entry.values.length
   if (remainingText.length >= 3) {
@@ -202,6 +243,8 @@ export function headerSetKey(headers: string[]): string {
   return `${headers.length}-${hash.toString(36)}`
 }
 
+const MAPPING_VERSION = 2
+
 export function saveMapping(storage: Storage, userId: string, headers: string[], mapping: ColumnMapping): void {
   const key = `${STORAGE_PREFIX}import-map:${encodeURIComponent(userId)}:${encodeURIComponent(headerSetKey(headers))}`
   const selected = Object.fromEntries(IMPORT_TARGETS.map(([field]) => {
@@ -212,20 +255,23 @@ export function saveMapping(storage: Storage, userId: string, headers: string[],
     return [field, normalized.length <= 512 ? { header: normalized, occurrence } : null]
   }))
   try {
-    storage.setItem(key, JSON.stringify({ selected }))
+    storage.setItem(key, JSON.stringify({ version: MAPPING_VERSION, selected }))
   } catch {
     // Mapping persistence is optional; importing still works when local storage is full or disabled.
   }
 }
 
-export function loadMapping(storage: Storage, userId: string, headers: string[]): ColumnMapping | null {
+export function loadMapping(storage: Storage, userId: string, headers: string[], fallback?: ColumnMapping): ColumnMapping | null {
   const key = `${STORAGE_PREFIX}import-map:${encodeURIComponent(userId)}:${encodeURIComponent(headerSetKey(headers))}`
   try {
-    const saved = JSON.parse(storage.getItem(key) ?? 'null') as { selected?: Partial<Record<ImportField, { header: string; occurrence: number } | null>> } | null
+    const saved = JSON.parse(storage.getItem(key) ?? 'null') as { version?: number; selected?: Partial<Record<ImportField, { header: string; occurrence: number } | null>> } | null
     if (!saved || typeof saved !== 'object') return null
+    const legacy = saved.version !== MAPPING_VERSION
+    const selected = saved.selected ?? {}
     return Object.fromEntries(IMPORT_TARGETS.map(([field]) => {
-      const value = saved.selected?.[field]
-      if (!value) return [field, null]
+      if (!(field in selected)) return [field, fallback?.[field] ?? null]
+      const value = selected[field]
+      if (!value) return [field, legacy ? fallback?.[field] ?? null : null]
       const matches = headers.map((header, index) => ({ header: normalizeHeader(header), index })).filter((entry) => entry.header === value.header)
       return [field, matches[value.occurrence]?.index ?? null]
     })) as ColumnMapping

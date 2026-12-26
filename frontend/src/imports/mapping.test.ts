@@ -1,9 +1,25 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { blankMapping, loadMapping, saveMapping, suggestMappings, suggestMappingsFromRows } from './mapping'
+import { STORAGE_PREFIX } from '../config/app'
+import { blankMapping, headerSetKey, loadMapping, saveMapping, suggestMappings, suggestMappingsFromRows } from './mapping'
 
 afterEach(() => localStorage.clear())
 
 describe('import column mapping', () => {
+  it('maps platform and payment received date headers without stealing other columns', () => {
+    const result = suggestMappings(['Sr No', 'Product', 'Amount paid', 'Less', 'Date taken', 'Mediator', 'Platform Name', 'Payment status', 'Payment received date', 'Notes'])
+    expect(result.mapping.platform).toBe(6)
+    expect(result.mapping.payment_status).toBe(7)
+    expect(result.mapping.payment_received_on).toBe(8)
+    expect(result.mapping.date_taken).toBe(4)
+    expect(suggestMappings(['App', 'Product', 'Amount paid']).mapping.platform).toBe(0)
+  })
+
+  it('matches partial header words only as whole words', () => {
+    const result = suggestMappings(['Update notes', 'Product', 'Amount paid'])
+    expect(result.mapping.notes).toBe(0)
+    expect(result.mapping.date_taken).toBeNull()
+  })
+
   it('suggests target fields from common messy spreadsheet headers', () => {
     const result = suggestMappings(['Item name', 'Marketplace', 'Agent / seller', 'Order date', 'Price paid', 'Mediator less', 'Refunded amount', 'Commission', 'Remarks'])
     expect(result.mapping.product).toBe(0)
@@ -51,6 +67,20 @@ describe('import column mapping', () => {
     expect(result.confidence.payment_received_on).toBe('medium')
   })
 
+  it('detects platform columns with mixed platforms and picks the payment date by received status', () => {
+    const rows = [
+      ['1', 'Black Studio', '718', '568', '46278', 'AKG', 'Flipkart', 'received', 'done', 'done', '150', '46280.5', '46290', 'flipkart review deal + social'],
+      ['2', 'Maroon Suit', '704', '505', '46283', 'Ashif Ali', 'Blinkit', 'pending', 'done', 'pending', '199', '46285', '', 'Meesho review deal + pic and 2 days'],
+      ['3', 'Blue Studio Pro', '718', '618', '46284', 'AKG', 'Custom Store', 'received', 'done', 'done', '100', '46286', '46295', 'third long note about this deal'],
+    ]
+    const result = suggestMappingsFromRows(rows)
+    expect(result.mapping.platform).toBe(6)
+    expect(result.confidence.platform).toBe('medium')
+    expect(result.mapping.payment_received_on).toBe(12)
+    expect(result.mapping.review_deadline).toBe(11)
+    expect(result.mapping.date_taken).toBe(4)
+  })
+
   it('remembers mappings per user and header set, including reordered columns', () => {
     const headers = ['Item name', 'Price paid', 'Order date']
     const mapping = { ...blankMapping(), product: 0, amount_paid: 1, date_taken: 2 }
@@ -63,5 +93,14 @@ describe('import column mapping', () => {
     })
     expect(loadMapping(localStorage, 'user-b', headers)).toBeNull()
     expect(loadMapping(localStorage, 'user-a', ['Product', 'Paid', 'Date'])).toBeNull()
+  })
+
+  it('fills unmapped fields from fresh suggestions for older saved mappings', () => {
+    const headers = ['Product', 'Platform', 'Payment received date']
+    const key = `${STORAGE_PREFIX}import-map:${encodeURIComponent('user-a')}:${encodeURIComponent(headerSetKey(headers))}`
+    localStorage.setItem(key, JSON.stringify({ selected: { product: { header: 'product', occurrence: 0 }, platform: null, payment_received_on: null } }))
+    const suggestion = suggestMappings(headers).mapping
+    const loaded = loadMapping(localStorage, 'user-a', headers, suggestion)
+    expect(loaded).toMatchObject({ product: 0, platform: 1, payment_received_on: 2 })
   })
 })

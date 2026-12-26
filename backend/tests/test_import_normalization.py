@@ -137,6 +137,33 @@ def test_unmapped_or_blank_date_requires_default():
     assert any(error["field"] == "date_taken" for error in row.errors)
 
 
+def test_import_defaults_platform_to_amazon_and_infers_payment_received_from_date():
+    today = date(2026, 11, 8)
+    row = normalize_import_row({
+        "product": "x", "amount_paid": "1", "date_taken": "2026-11-08",
+        "payment_received_on": "2026-11-20", "payment_status": "pending",
+    }, today=today)
+    assert row.values["platform"] == "Amazon"
+    assert row.values["payment_status"] == "received"
+    custom_default = normalize_import_row(
+        {"product": "x", "amount_paid": "1", "date_taken": "2026-11-08"},
+        defaults={"platform": "Flipkart"}, today=today,
+    )
+    assert custom_default.values["platform"] == "Flipkart"
+    unknown_status = normalize_import_row({
+        "product": "x", "amount_paid": "1", "date_taken": "2026-11-08",
+        "payment_received_on": "2026-11-20", "payment_status": "cleared",
+    }, today=today)
+    assert unknown_status.values["payment_status"] == "received"
+    assert "payment_status" not in unknown_status.unrecognized
+    assert not any(error["field"] == "payment_status" for error in unknown_status.errors)
+    disputed = normalize_import_row({
+        "product": "x", "amount_paid": "1", "date_taken": "2026-11-08",
+        "payment_received_on": "2026-11-20", "payment_status": "disputed",
+    }, today=today)
+    assert disputed.values["payment_status"] == "disputed"
+
+
 def test_date_placeholders_are_treated_as_blank():
     row = normalize_import_row({
         "product": "x", "amount_paid": "1", "date_taken": "2026-11-08",

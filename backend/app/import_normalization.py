@@ -264,7 +264,7 @@ def normalize_import_row(
     values["product"] = text_field("product")
     if not values["product"]:
         issue("product", "product is required")
-    values["platform"] = text_field("platform", default=defaults.get("platform"))
+    values["platform"] = text_field("platform", default=defaults.get("platform") or "Amazon")
     values["mediator_name"] = text_field("mediator", source="mediator", default=defaults.get("mediator"))
     values["notes"] = text_field("notes")
 
@@ -365,6 +365,12 @@ def normalize_import_row(
             value = _clean_text(raw)
             unrecognized[field] = value
             issue(field, "status value needs a mapping")
+
+    if values.get("payment_received_on") and values.get("payment_status") in {"pending", "unrecognized"}:
+        if values["payment_status"] == "unrecognized":
+            unrecognized.pop("payment_status", None)
+            errors[:] = [error for error in errors if error["field"] != "payment_status"]
+        values["payment_status"] = "received"
 
     taken = values.get("date_taken")
     if taken:

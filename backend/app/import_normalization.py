@@ -12,7 +12,7 @@ from app.rules import legacy_refund_values
 MAX_MONEY = Decimal("10000000")
 CENT = Decimal("0.01")
 TEXT_LIMITS = {"product": 200, "platform": 100, "mediator": 100, "notes": 2000}
-PLATFORMS = ("Amazon", "Flipkart", "Myntra", "Meesho", "Ajio", "Nykaa")
+PLATFORMS = ("Amazon", "Flipkart", "Myntra", "Meesho", "Ajio", "Nykaa", "Blinkit", "Zepto")
 STATUS_VALUES = {
     "review_status": {"pending", "done"},
     "form_status": {"pending", "submitted"},
@@ -59,7 +59,12 @@ def normalize_text(field: str, value: Any) -> tuple[str | None, str | None]:
     if limit is not None and len(cleaned) > limit:
         return cleaned, f"{field} must be at most {limit} characters"
     if field == "platform":
-        cleaned = _KNOWN_PLATFORMS.get(cleaned.casefold(), cleaned)
+        folded = cleaned.casefold()
+        cleaned = _KNOWN_PLATFORMS.get(folded, cleaned)
+        for key, name in _KNOWN_PLATFORMS.items():
+            if re.match(rf"{re.escape(key)}\b", folded):
+                cleaned = name
+                break
     return cleaned, None
 
 
@@ -107,6 +112,11 @@ def _month_date(day: int, month_text: str, year_text: str) -> date:
     if month is None:
         raise ValueError("date has an unknown month")
     return date(_expand_year(year_text), month, day)
+
+
+def _is_blank_date(value: Any) -> bool:
+    cleaned = _clean_text(value).casefold()
+    return cleaned in {"-", "--", "—", "–", "na", "n/a", "nil", "none"} or bool(re.fullmatch(r"0+(?:\.0+)?", cleaned))
 
 
 def parse_date(value: Any, date_order: str = "dmy") -> tuple[date, bool]:
@@ -326,6 +336,8 @@ def normalize_import_row(
     date_fields = ("date_taken", "review_deadline", "refund_form_deadline", "refund_form_filled_on", "payment_received_on")
     for field in date_fields:
         raw = row.get(field)
+        if _is_blank_date(raw):
+            raw = None
         if field == "date_taken" and not _clean_text(raw):
             raw = defaults.get("date_taken")
         if not _clean_text(raw):

@@ -24,7 +24,7 @@ export type MappingConfidence = Record<ImportField, 'high' | 'medium' | 'none'>
 
 const synonyms: Record<ImportField, string[]> = {
   product: ['product', 'product name', 'item', 'item name', 'name'],
-  platform: ['platform', 'platform name', 'site', 'site name', 'website', 'marketplace', 'store', 'e commerce', 'ecommerce', 'app', 'channel', 'portal'],
+  platform: ['platform', 'platform name', 'site', 'site name', 'website', 'marketplace', 'store', 'e commerce', 'ecommerce', 'app', 'channel', 'portal', 'platforms', 'market place', 'platfrom'],
   mediator: ['mediator', 'agent', 'seller', 'middleman', 'group'],
   deal_type: ['deal type', 'review type', 'type'],
   date_taken: ['date taken', 'order date', 'date', 'ordered on', 'purchase date', 'taken on'],
@@ -38,7 +38,7 @@ const synonyms: Record<ImportField, string[]> = {
   review_status: ['review status', 'reviewed'],
   form_status: ['form status', 'refund form status'],
   payment_status: ['payment status', 'refund status', 'payment received'],
-  payment_received_on: ['payment received on', 'payment received date', 'received on', 'received date', 'date received', 'paid date', 'paid on', 'payment date', 'refund received date', 'refund received on'],
+  payment_received_on: ['payment received on', 'payment received date', 'payment received', 'payment received dt', 'payment recieved date', 'payment recieved on', 'payment recieved', 'payment recvd date', 'received on', 'received date', 'recieved on', 'recieved date', 'date received', 'paid date', 'paid on', 'payment date', 'date of payment', 'refund received date', 'refund received on'],
   notes: ['notes', 'note', 'remark', 'remarks', 'comment', 'comments'],
 }
 
@@ -46,50 +46,23 @@ const normalizeHeader = (value: string) => value.slice(0, 512).toLocaleLowerCase
 const emptyMapping = (): ColumnMapping => Object.fromEntries(IMPORT_TARGETS.map(([field]) => [field, null])) as ColumnMapping
 const emptyConfidence = (): MappingConfidence => Object.fromEntries(IMPORT_TARGETS.map(([field]) => [field, 'none'])) as MappingConfidence
 
-const containsWords = (text: string, part: string) => ` ${text} `.includes(` ${part} `)
-
-export function suggestMappings(headers: string[]): { mapping: ColumnMapping; confidence: MappingConfidence } {
-  const mapping = emptyMapping()
-  const confidence = emptyConfidence()
-  const candidates: { field: ImportField; column: number; score: number }[] = []
-  headers.forEach((header, column) => {
-    const normalized = normalizeHeader(header)
-    if (!normalized) return
-    for (const [field] of IMPORT_TARGETS) {
-      const aliases = synonyms[field].map(normalizeHeader)
-      const exact = aliases.some((alias) => alias === normalized)
-      const partialAliases = aliases.filter((alias) => containsWords(normalized, alias) || containsWords(alias, normalized))
-      if (exact) candidates.push({ field, column, score: 100 })
-      else if (partialAliases.length && normalized.length >= 4) {
-        const specificity = Math.max(...partialAliases.map((alias) => alias.length))
-        candidates.push({ field, column, score: 60 + specificity })
-      }
-    }
-  })
-  candidates.sort((a, b) => b.score - a.score || a.column - b.column)
-  const assignedColumns = new Set<number>()
-  const assignedFields = new Set<ImportField>()
-  for (const candidate of candidates) {
-    if (assignedColumns.has(candidate.column) || assignedFields.has(candidate.field)) continue
-    mapping[candidate.field] = candidate.column
-    confidence[candidate.field] = candidate.score === 100 ? 'high' : 'medium'
-    assignedColumns.add(candidate.column)
-    assignedFields.add(candidate.field)
-  }
-  return { mapping, confidence }
-}
-
 const STATUS_TOKENS = new Set(['pending', 'done', 'submitted', 'received', 'disputed', 'yes', 'no', 'y', 'n', 'true', 'false', 'waiting', 'notyet', 'reviewed', 'posted', 'paid', 'refunded', 'completed', '✓', '✅', '❌'])
 const DEAL_TYPE_TOKENS = new Set(['review', 'rating', 'rating only', 'only order', 'order only', 'photo review', 'review photo', 'photo', 'video review', 'review video', 'video', 'negative review', 'negative', 'other'])
 const PLATFORM_TOKENS = new Set([
   'amazon', 'flipkart', 'myntra', 'meesho', 'ajio', 'nykaa', 'blinkit', 'zepto',
   'croma', 'tatacliq', 'tata cliq', 'jiomart', 'jio mart', 'snapdeal', 'instamart',
-  'dmart', 'firstcry', 'limeroad', 'shopclues', 'decathlon', 'westside', 'pantaloons',
-  'zudio', 'lifestyle', 'reliance trends', 'reliance digital', 'vijay sales',
-  'amazon fresh', 'amazon now', 'flipkart minutes', 'nykaa fashion', 'ajio luxe', 'tira',
+  'swiggy', 'zomato', 'dmart', 'firstcry', 'limeroad', 'shopclues', 'decathlon',
+  'westside', 'pantaloons', 'zudio', 'lifestyle', 'reliance trends', 'reliance digital',
+  'vijay sales', 'amazon fresh', 'amazon now', 'flipkart minutes', 'flipkart grocery',
+  'nykaa fashion', 'nykaa man', 'ajio luxe', 'tira', 'purplle', 'mamaearth', '1mg',
+  'tata 1mg', 'pharmeasy', 'netmeds', 'shopsy', 'bewakoof', 'snitch', 'souled store',
+  'the souled store', 'rare rabbit', 'bombay shaving', 'minimalist', 'dot and key',
+  'plix', 'kindlife', 'smytten', 'urbanic', 'berrylush', 'aacho', 'libas', 'indya',
+  'soch', 'biba', 'aurelia', 'w for woman', 'zara', 'uniqlo', 'h and m', 'hm',
 ])
 const tokenText = (value: string) => value.toLocaleLowerCase().replace(/[_\s]+/g, ' ').trim()
 const isNumberCell = (value: string) => /^-?\d+(?:\.\d+)?$/.test(value)
+const isDatePlaceholder = (value: string) => /^(?:-+|—|–|n\/?a|nil|none|0(?:\.0+)?)$/i.test(value.trim())
 const isDateCell = (value: string) => {
   if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(value)) return true
   if (/^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(value)) return true
@@ -101,14 +74,83 @@ const isDateCell = (value: string) => {
   }
   return false
 }
+const containsWords = (text: string, part: string) => ` ${text} `.includes(` ${part} `)
+const compactText = (value: string) => value.replace(/\s+/g, '')
+
+function matchesAlias(normalized: string, alias: string): boolean {
+  if (alias === normalized) return true
+  if (containsWords(normalized, alias) || containsWords(normalized, `${alias}s`) || containsWords(alias, normalized)) return true
+  const compactAlias = compactText(alias)
+  if (compactAlias.length < 8) return false
+  const compactNormalized = compactText(normalized)
+  return compactNormalized.includes(compactAlias) || compactAlias.includes(compactNormalized)
+}
+
+export function suggestMappings(headers: string[], rows: string[][] = []): { mapping: ColumnMapping; confidence: MappingConfidence } {
+  const mapping = emptyMapping()
+  const confidence = emptyConfidence()
+  const candidates: { field: ImportField; column: number; score: number }[] = []
+  headers.forEach((header, column) => {
+    const normalized = normalizeHeader(header)
+    if (!normalized) return
+    const values = rows.map((row) => (row[column] ?? '').trim()).filter(Boolean)
+    const dateLike = values.length > 0 && values.filter(isDateCell).length / values.length >= 0.6
+    const statusLike = values.length > 0 && values.every((value) => STATUS_TOKENS.has(tokenText(value)))
+    for (const [field] of IMPORT_TARGETS) {
+      const aliases = synonyms[field].map(normalizeHeader)
+      const exact = aliases.some((alias) => alias === normalized)
+      const partialAliases = aliases.filter((alias) => matchesAlias(normalized, alias))
+      let score = 0
+      if (exact) score = 100
+      else if (partialAliases.length && normalized.length >= 4) {
+        score = 60 + Math.max(...partialAliases.map((alias) => alias.length))
+      }
+      if (!score) continue
+      if (dateLike && field === 'payment_status') score -= 45
+      if (statusLike && field === 'payment_received_on') score -= 45
+      candidates.push({ field, column, score })
+    }
+  })
+  candidates.sort((a, b) => b.score - a.score || a.column - b.column)
+  const assignedColumns = new Set<number>()
+  const assignedFields = new Set<ImportField>()
+  for (const candidate of candidates) {
+    if (assignedColumns.has(candidate.column) || assignedFields.has(candidate.field)) continue
+    mapping[candidate.field] = candidate.column
+    confidence[candidate.field] = candidate.score >= 100 ? 'high' : 'medium'
+    assignedColumns.add(candidate.column)
+    assignedFields.add(candidate.field)
+  }
+  return { mapping, confidence }
+}
+
+export function mergeUnmapped(
+  suggested: { mapping: ColumnMapping; confidence: MappingConfidence },
+  fallback: { mapping: ColumnMapping; confidence: MappingConfidence },
+): { mapping: ColumnMapping; confidence: MappingConfidence } {
+  const used = new Set(Object.values(suggested.mapping).filter((column): column is number => column !== null))
+  for (const [field] of IMPORT_TARGETS) {
+    const column = fallback.mapping[field]
+    if (suggested.mapping[field] === null && column !== null && !used.has(column)) {
+      suggested.mapping[field] = column
+      suggested.confidence[field] = fallback.confidence[field]
+      used.add(column)
+    }
+  }
+  return suggested
+}
 
 type ColumnKind = 'date' | 'deal_type' | 'status' | 'number' | 'text'
 
-function classifyColumn(values: string[], lower: string[]): ColumnKind {
-  if (values.every(isDateCell)) return 'date'
-  if (lower.every((value) => DEAL_TYPE_TOKENS.has(tokenText(value)))) return 'deal_type'
-  if (lower.every((value) => STATUS_TOKENS.has(tokenText(value)))) return 'status'
-  if (values.every(isNumberCell)) return 'number'
+function classifyColumn(values: string[]): ColumnKind {
+  const meaningful = values.filter((value) => !isDatePlaceholder(value))
+  if (!meaningful.length) return 'text'
+  const lower = meaningful.map((value) => value.toLocaleLowerCase())
+  const dates = meaningful.filter(isDateCell).length
+  if (dates && dates / meaningful.length >= 0.8) return 'date'
+  if (lower.filter((value) => DEAL_TYPE_TOKENS.has(tokenText(value))).length / meaningful.length >= 0.8) return 'deal_type'
+  if (lower.filter((value) => STATUS_TOKENS.has(tokenText(value))).length / meaningful.length >= 0.8) return 'status'
+  if (meaningful.filter(isNumberCell).length / meaningful.length >= 0.8) return 'number'
   return 'text'
 }
 
@@ -126,7 +168,7 @@ export function suggestMappingsFromRows(rows: string[][]): { mapping: ColumnMapp
   const columns = Array.from({ length: columnCount }, (_, column) => {
     const values = rows.map((row) => (row[column] ?? '').trim()).filter(Boolean)
     const lower = values.map((value) => value.toLocaleLowerCase())
-    return { column, values, lower, kind: values.length ? classifyColumn(values, lower) : null }
+    return { column, values, lower, kind: values.length ? classifyColumn(values) : null }
   }).filter((entry): entry is typeof entry & { kind: ColumnKind } => entry.kind !== null)
   const ofKind = (kind: ColumnKind) => columns.filter((entry) => entry.kind === kind)
 
@@ -154,7 +196,7 @@ export function suggestMappingsFromRows(rows: string[][]): { mapping: ColumnMapp
   if (extraDateColumns.length) {
     let paymentDate = extraDateColumns[0]
     if (mapping.payment_status !== null) {
-      const received = new Set(['received', 'paid', 'refunded', 'completed'])
+      const received = new Set(['received', 'paid', 'refunded', 'completed', 'done', 'yes', 'y', 'true', '✓', '✅'])
       const pending = new Set(['pending', 'waiting', 'notyet', 'not yet', 'no', 'n', 'false', 'disputed'])
       let bestScore = 0
       for (const entry of extraDateColumns) {
@@ -213,11 +255,19 @@ export function suggestMappingsFromRows(rows: string[][]): { mapping: ColumnMapp
   }
 
   const textColumns = ofKind('text').filter((entry) => !assigned.has(entry.column))
+  const matchesPlatform = (value: string) => {
+    const text = tokenText(value)
+    if (PLATFORM_TOKENS.has(text)) return true
+    return text.split(/[^a-z0-9]+/).some((word) => PLATFORM_TOKENS.has(word))
+  }
   const platformScores = textColumns.map((entry) => {
-    const matched = entry.values.filter((value) => PLATFORM_TOKENS.has(tokenText(value))).length
-    return { entry, matched, ratio: matched / entry.values.length }
-  }).filter(({ matched, ratio }) => matched > 0 && ratio >= 0.6)
-  platformScores.sort((a, b) => b.ratio - a.ratio)
+    const platformValues = entry.values.filter((value) => !isDatePlaceholder(value))
+    if (!platformValues.length) return { entry, matched: 0, averageLength: 0, ratio: 0 }
+    const matched = platformValues.filter(matchesPlatform).length
+    const averageLength = platformValues.reduce((total, value) => total + value.length, 0) / platformValues.length
+    return { entry, matched, averageLength, ratio: matched / platformValues.length }
+  }).filter(({ matched, ratio, averageLength }) => matched > 0 && ratio >= 0.6 && averageLength <= 25)
+  platformScores.sort((a, b) => b.ratio - a.ratio || b.matched - a.matched)
   const platform = platformScores[0]
   if (platform) assign('platform', platform.entry.column, platform.ratio === 1 ? 'high' : 'medium')
   const remainingText = textColumns.filter((entry) => !assigned.has(entry.column))
@@ -243,7 +293,7 @@ export function headerSetKey(headers: string[]): string {
   return `${headers.length}-${hash.toString(36)}`
 }
 
-const MAPPING_VERSION = 2
+const MAPPING_VERSION = 3
 
 export function saveMapping(storage: Storage, userId: string, headers: string[], mapping: ColumnMapping): void {
   const key = `${STORAGE_PREFIX}import-map:${encodeURIComponent(userId)}:${encodeURIComponent(headerSetKey(headers))}`

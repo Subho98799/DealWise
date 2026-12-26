@@ -4,7 +4,7 @@ import { Check, FileSpreadsheet } from 'lucide-react'
 import { api, apiBlob } from '../lib/api'
 import { useDeals, useUser } from '../data/hooks'
 import { btn, input, PageTitle } from '../components/ui'
-import { IMPORT_TARGETS, blankMapping, loadMapping, saveMapping, suggestMappings, suggestMappingsFromRows, type ColumnMapping, type ImportField } from '../imports/mapping'
+import { IMPORT_TARGETS, blankMapping, loadMapping, mergeUnmapped, saveMapping, suggestMappings, suggestMappingsFromRows, type ColumnMapping, type ImportField } from '../imports/mapping'
 import { countDataRows, dataStartIndex, isHeaderlessRow, isSupportedImportFile, MAX_IMPORT_FILE_BYTES, MAX_IMPORT_ROWS, suggestHeaderRow, type WorkbookPreview } from '../imports/workbook'
 import { downloadCsvTemplate, downloadXlsxTemplate } from '../imports/template'
 import { numberDeals } from '../lib/dealNumbers'
@@ -352,7 +352,9 @@ export default function ImportPage() {
   }
 
   const loadMappingForHeader = () => {
-    const suggested = headerless ? suggestMappingsFromRows(nonEmptyRowData.map(({ row }) => row)) : suggestMappings(header)
+    const dataRowValues = nonEmptyRowData.map(({ row }) => row)
+    const rowSuggested = suggestMappingsFromRows(dataRowValues)
+    const suggested = headerless ? rowSuggested : mergeUnmapped(suggestMappings(header, dataRowValues), rowSuggested)
     const remembered = headerless ? null : loadMapping(localStorage, me.id, header, suggested.mapping)
     const labels: Record<number, string> = {}
     if (headerless) {

@@ -119,6 +119,8 @@ def test_text_cleanup_platform_case_and_length_limit():
     assert row.values["notes"] == "hello"
     unknown_platform = normalize_import_row({"product": "x", "platform": "  Other Market ", "amount_paid": "1", "date_taken": "2026-11-08"})
     assert unknown_platform.values["platform"] == "Other Market"
+    for raw, expected in (("Amazon India", "Amazon"), ("Flipkart App", "Flipkart"), ("blinkit", "Blinkit"), ("myntra/ajio", "Myntra")):
+        assert normalize_import_row({"product": "x", "platform": raw, "amount_paid": "1", "date_taken": "2026-11-08"}).values["platform"] == expected
     too_long = normalize_import_row({"product": "x" * 201, "amount_paid": "1", "date_taken": "2026-11-08"})
     assert any(error["field"] == "product" and "200" in error["reason"] for error in too_long.errors)
     long_notes = normalize_import_row({"product": "x", "amount_paid": "1", "date_taken": "2026-11-08", "notes": "n" * 2001})
@@ -133,6 +135,19 @@ def test_unmapped_or_blank_date_requires_default():
     row = normalize_import_row({"product": "x", "amount_paid": "1"})
     assert row.values["date_taken"] is None
     assert any(error["field"] == "date_taken" for error in row.errors)
+
+
+def test_date_placeholders_are_treated_as_blank():
+    row = normalize_import_row({
+        "product": "x", "amount_paid": "1", "date_taken": "2026-11-08",
+        "payment_received_on": "-", "review_deadline": "N/A", "refund_form_deadline": "0",
+    }, today=date(2026, 11, 8))
+    assert row.values["payment_received_on"] is None
+    assert row.values["review_deadline"] is None
+    assert row.values["refund_form_deadline"] is None
+    assert not any(issue["field"] in {"payment_received_on", "review_deadline", "refund_form_deadline"} for issue in row.errors)
+    with_default = normalize_import_row({"product": "x", "amount_paid": "1", "date_taken": "—"}, defaults={"date_taken": "2026-11-08"}, today=date(2026, 11, 8))
+    assert with_default.values["date_taken"] == date(2026, 11, 8)
 
 
 def test_default_date_statuses_deal_type_and_warnings():

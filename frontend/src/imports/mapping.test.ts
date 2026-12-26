@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { STORAGE_PREFIX } from '../config/app'
-import { blankMapping, headerSetKey, loadMapping, saveMapping, suggestMappings, suggestMappingsFromRows } from './mapping'
+import { blankMapping, headerSetKey, loadMapping, mergeUnmapped, saveMapping, suggestMappings, suggestMappingsFromRows } from './mapping'
 
 afterEach(() => localStorage.clear())
 
@@ -18,6 +18,30 @@ describe('import column mapping', () => {
     const result = suggestMappings(['Update notes', 'Product', 'Amount paid'])
     expect(result.mapping.notes).toBe(0)
     expect(result.mapping.date_taken).toBeNull()
+  })
+
+  it('uses cell values to tell payment status and payment date columns apart', () => {
+    const headers = ['Product', 'Platforms', 'Payment Received', 'Payment Status']
+    const rows = [
+      ['Mouse', 'Amazon', '08/11/2026', 'received'],
+      ['Lamp', 'Flipkart', '09/11/2026', 'pending'],
+    ]
+    const result = suggestMappings(headers, rows)
+    expect(result.mapping.platform).toBe(1)
+    expect(result.mapping.payment_received_on).toBe(2)
+    expect(result.mapping.payment_status).toBe(3)
+
+    const statusOnly = suggestMappings(['Product', 'Payment Received'], [['Mouse', 'Yes'], ['Lamp', 'No']])
+    expect(statusOnly.mapping.payment_status).toBe(1)
+    expect(statusOnly.mapping.payment_received_on).toBeNull()
+  })
+
+  it('fills fields from value-based mapping when a header is not recognised', () => {
+    const headers = ['Product', 'Where', 'Date', 'Received when']
+    const rows = [['Mouse', 'Amazon', '01/11/2026', '08/11/2026'], ['Lamp', 'Flipkart', '02/11/2026', '09/11/2026']]
+    const result = mergeUnmapped(suggestMappings(headers, rows), suggestMappingsFromRows(rows))
+    expect(result.mapping.platform).toBe(1)
+    expect(result.mapping.payment_received_on).toBe(3)
   })
 
   it('suggests target fields from common messy spreadsheet headers', () => {
@@ -65,6 +89,18 @@ describe('import column mapping', () => {
     expect(result.mapping.date_taken).toBe(4)
     expect(result.mapping.payment_received_on).toBe(6)
     expect(result.confidence.payment_received_on).toBe('medium')
+  })
+
+  it('detects platform columns with platform variants and blank date placeholders', () => {
+    const rows = [
+      ['1', 'Black Studio', '718', '568', '46278', 'AKG', 'Amazon India', 'done', 'review', 'done', '150', '-', '46290', 'note one'],
+      ['2', 'Maroon Suit', '704', '505', '46283', 'Ashif Ali', 'Flipkart App', 'pending', 'rating', 'done', '199', '46285', '', 'note two'],
+      ['3', 'Blue Studio Pro', '718', '618', '46284', 'AKG', 'Myntra', 'done', 'review', 'done', '100', 'N/A', '46295', 'note three'],
+    ]
+    const result = suggestMappingsFromRows(rows)
+    expect(result.mapping.platform).toBe(6)
+    expect(result.mapping.payment_received_on).toBe(12)
+    expect(result.mapping.review_deadline).toBe(11)
   })
 
   it('detects platform columns with mixed platforms and picks the payment date by received status', () => {

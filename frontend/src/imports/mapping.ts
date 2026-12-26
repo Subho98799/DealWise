@@ -27,7 +27,7 @@ const synonyms: Record<ImportField, string[]> = {
   platform: ['platform', 'platform name', 'site', 'site name', 'website', 'marketplace', 'store', 'e commerce', 'ecommerce', 'app', 'channel', 'portal', 'platforms', 'market place', 'platfrom'],
   mediator: ['mediator', 'agent', 'seller', 'middleman', 'group'],
   deal_type: ['deal type', 'review type', 'type'],
-  date_taken: ['date taken', 'order date', 'date', 'ordered on', 'purchase date', 'taken on'],
+  date_taken: ['date taken', 'order date', 'date', 'ordered on', 'purchase date', 'taken on', 'paid date', 'paid on'],
   amount_paid: ['amount paid', 'paid', 'price', 'amount', 'order amount', 'purchase price', 'cost'],
   less_amount: ['less', 'deduction', 'discount', 'cut', 'mediator less'],
   refund_amount: ['refund amount', 'refunded amount', 'refund', 'to receive', 'expected refund'],
@@ -38,7 +38,7 @@ const synonyms: Record<ImportField, string[]> = {
   review_status: ['review status', 'reviewed'],
   form_status: ['form status', 'refund form status'],
   payment_status: ['payment status', 'refund status', 'payment received'],
-  payment_received_on: ['payment received on', 'payment received date', 'payment received', 'payment received dt', 'payment recieved date', 'payment recieved on', 'payment recieved', 'payment recvd date', 'received on', 'received date', 'recieved on', 'recieved date', 'date received', 'paid date', 'paid on', 'payment date', 'date of payment', 'refund received date', 'refund received on'],
+  payment_received_on: ['payment received on', 'payment received date', 'payment received', 'payment received dt', 'payment recieved date', 'payment recieved on', 'payment recieved', 'payment recvd date', 'received on', 'received date', 'recieved on', 'recieved date', 'date received', 'return date', 'returned on', 'return on', 'date returned', 'payment date', 'date of payment', 'refund received date', 'refund received on'],
   notes: ['notes', 'note', 'remark', 'remarks', 'comment', 'comments'],
 }
 

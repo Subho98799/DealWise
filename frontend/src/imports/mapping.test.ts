@@ -5,6 +5,13 @@ import { blankMapping, headerSetKey, loadMapping, mergeUnmapped, saveMapping, su
 afterEach(() => localStorage.clear())
 
 describe('import column mapping', () => {
+  it('maps Paid date to date taken and Return date to payment received on', () => {
+    const result = suggestMappings(['Product', 'Paid date', 'Return date', 'Platform'])
+    expect(result.mapping.date_taken).toBe(1)
+    expect(result.mapping.payment_received_on).toBe(2)
+    expect(result.mapping.amount_paid).toBeNull()
+  })
+
   it('maps platform and payment received date headers without stealing other columns', () => {
     const result = suggestMappings(['Sr No', 'Product', 'Amount paid', 'Less', 'Date taken', 'Mediator', 'Platform Name', 'Payment status', 'Payment received date', 'Notes'])
     expect(result.mapping.platform).toBe(6)
